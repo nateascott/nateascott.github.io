@@ -35,40 +35,209 @@
   </script>
   </script>
 
-  <script>
+<script>
   const urlParams = new URLSearchParams(window.location.search);
   const disablePendo = urlParams.get("disablePendo") === "true";
 
-  // Optional URL overrides when you need them:
-  // ?visitor=alice&account=Acme%20Inc&role=admin&lang=fr
+  // Optional URL overrides:
+  // ?visitor=alice&account=Acme%20Inc&role=admin&lang=fr&reset=true
   const urlVisitor = urlParams.get("visitor");
   const urlAccount = urlParams.get("account");
   const urlRole = urlParams.get("role");
   const urlLang = urlParams.get("lang");
+  const forceReset = urlParams.get("reset") === "true";
 
-  // ===== Stable defaults (edit these when you want to change test identity) =====
-  const DEFAULT_ACCOUNT = "Disney";
-  const DEFAULT_VISITOR = "John Wick";      // visitor "name"/label (also used as email local-part)
-  const DEFAULT_ROLE = "admin";
-  const DEFAULT_LANGUAGE = "12,13,25";          // manually change as needed for localisation testing
-
-  // Use URL values if provided, otherwise stable defaults
-  const account_id = urlAccount || DEFAULT_ACCOUNT;
-  const visitorName = urlVisitor || DEFAULT_VISITOR;
-  const role = urlRole || DEFAULT_ROLE;
+  const DEFAULT_LANGUAGE = "1,2,3,4,5"; // change for localisation testing
   const language = urlLang || DEFAULT_LANGUAGE;
 
-  // Build a stable visitor ID (email style) from visitor + account
-  const accountSlug = account_id.replace(/\s/g, "");
-  const visitorId = `${visitorName}@${accountSlug}.com`;
+  // ===== 40 accounts =====
+  const ACCOUNT_NAMES = [
+    "Soylent Corp", "Wonka Industries", "Dharma Initiative", "Waynes World", "Parker Industries",
+    "Oceanic", "Rearden Steal", "InGen", "Oscorp", "Purrada",
+    "Rent A Swag", "Space Y", "Pixel Arts", "Vinepoly", "Cloudworks",
+    "Chief Aviation", "Sphere Co", "Altair Corp", "Vega Corp", "Deneb Corp",
+    "Shade Arts", "Lion Security", "Jupiter Brews", "Jetlife", "Herolutions",
+    "Sphinx Solutions", "WhiteBox Inc", "Rosefly", "Dinoco", "Silver Shamrock",
+    "Bushwood", "HAL Labs", "Mugatu Industries", "Pizza Planet", "Rex Kwan Do",
+    "Macmillan", "Empire Industries", "Stark Industries", "Wayne Enterprises", "Hooli"
+  ];
 
-  // Store user info globally (handy for debugging)
+  // ===== 100 visitors (first name x last name, each belongs to one account) =====
+  const FIRST_NAMES = [
+    "Michael", "Christopher", "Jessica", "Matthew", "Ashley", "Jennifer", "Joshua", "Amanda", "Daniel", "David",
+    "James", "Robert", "John", "Joseph", "Andrew", "Ryan", "Sarah", "Stephanie", "Rachel", "Erika",
+    "Thomas", "Sonya", "Bill", "Tyrone", "Denise", "Brian", "Adam", "Megan", "Eric", "Elizabeth",
+    "Anthony", "Nicole", "Kevin", "Melissa", "Laura", "Kyle", "Kayla", "Amber", "Richard", "Kim",
+    "Jeff", "Amy", "Michelle", "Benjamin", "Mark", "Emily", "Aaron", "Charles", "Rebecca", "Jamie",
+    "Erin", "Zachary", "Sean", "Mary", "Kelly", "Paul", "Dustin", "Travis", "Gregory", "Andrea",
+    "Angela", "Bryan", "Shane", "Todd", "George", "Phillip", "Stacy", "Joanna", "Jasmine", "Brooke",
+    "Felicity", "Tony", "Nancy", "Kate", "Jillian", "Jerry", "Luke", "Maria", "Cody", "Allison",
+    "Peter", "Jordan", "Natalie", "Holly", "Jared", "Anna", "Caroline", "Amalia", "Donald", "Micah",
+    "Marvin", "Levi", "Brad", "Taryn", "Toni", "Jessie", "Ronnie", "Ruth", "Adriana", "Darryl"
+  ];
+  const LAST_NAMES = [
+    "Mitchell", "Okafor", "Fischer", "Patel", "Nguyen", "Garcia", "Brooks", "Shah", "Kowalski", "Rossi",
+    "Andersen", "Silva", "Tanaka", "Murphy", "Hughes", "Dubois", "Novak", "Haddad", "Lindqvist", "Reyes"
+  ];
+
+  const ROLES = ["admin", "user", "read-only"];
+  const JOB_TITLES = ["Director of Operations", "Product Manager", "Senior Analyst", "Account Executive", "Engineering Lead", "Compliance Officer", "Marketing Manager", "Finance Analyst", "Customer Success Manager", "Data Analyst", "HR Business Partner", "Associate"];
+  const DEPARTMENTS = ["Operations", "Product", "Finance", "Sales", "Engineering", "Legal", "Marketing", "Customer Success", "HR", "Analytics"];
+  const SENIORITY = ["Junior", "Mid-level", "Senior", "Director", "Executive"];
+  const PERSONAS = ["New User", "Regular User", "Power User", "Champion", "Casual Viewer"];
+  const CHANNELS = ["In-app", "Email", "Slack"];
+  const LICENSES = ["Full", "Standard", "Viewer", "Trial"];
+  // Language is deliberately not varied here: every visitor is sent as en-US (see buildVisitor)
+  const LOCALES = [
+    { region: "EMEA", country: "United Kingdom", time_zone: "Europe/London" },
+    { region: "NA", country: "United States", time_zone: "America/New_York" },
+    { region: "EMEA", country: "Germany", time_zone: "Europe/Berlin" },
+    { region: "EMEA", country: "France", time_zone: "Europe/Paris" },
+    { region: "EMEA", country: "Spain", time_zone: "Europe/Madrid" },
+    { region: "APAC", country: "Australia", time_zone: "Australia/Sydney" },
+    { region: "APAC", country: "Japan", time_zone: "Asia/Tokyo" },
+    { region: "LATAM", country: "Brazil", time_zone: "America/Sao_Paulo" }
+  ];
+  const INDUSTRIES = ["Healthcare", "Financial Services", "Legal Services", "Technology", "Retail", "Manufacturing", "Education", "Media", "Energy", "Logistics"];
+  const PLANS = ["Starter", "Professional", "Enterprise", "Trial"];
+  const TIERS = ["Strategic", "Growth", "Core", "Prospect"];
+  const CSMS = ["Priya Shah", "Daniel Brooks", "Hannah Weber", "Marcus Lee", "Olivia Grant"];
+  const PRODUCTS = ["Core", "Core, Analytics", "Core, Analytics, API", "Core, API", "Core, Analytics, API, Automation"];
+
+  // ===== Helpers =====
+  // Seeded RNG so the metadata for a given account/visitor is always the same
+  function mulberry32(seed) {
+    return function () {
+      seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const pick = (rng, arr) => arr[Math.floor(rng() * arr.length)];
+  const randInt = (rng, min, max) => Math.floor(rng() * (max - min + 1)) + min;
+  const iso = (d) => d.toISOString().slice(0, 10);
+  const daysFromNow = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d; };
+  const slug = (s) => s.replace(/\s/g, "");
+
+  function buildAccount(accIndex) {
+    const rng = mulberry32(1000 + accIndex);
+    const plan = pick(rng, PLANS);
+    const isTrial = plan === "Trial";
+    const seatCount = randInt(rng, 10, 800);
+    const activeSeats = Math.max(1, Math.round(seatCount * (0.3 + rng() * 0.65)));
+    const health = isTrial ? randInt(rng, 30, 60) : randInt(rng, 35, 98);
+    const arr = isTrial ? 0 : Math.round((seatCount * randInt(rng, 120, 420)) / 1000) * 1000;
+    const loc = pick(rng, LOCALES);
+    return {
+      id: ACCOUNT_NAMES[accIndex],
+      industry: pick(rng, INDUSTRIES),
+      plan_level: plan,
+      arr: arr,
+      seat_count: seatCount,
+      active_seats: activeSeats,
+      contract_start_date: iso(daysFromNow(-randInt(rng, 30, 900))),
+      renewal_date: iso(daysFromNow(isTrial ? randInt(rng, 3, 14) : randInt(rng, 20, 365))),
+      health_score: health,
+      risk_level: health >= 75 ? "Low" : health >= 55 ? "Medium" : "High",
+      csm_name: pick(rng, CSMS),
+      region: loc.region,
+      employee_count: randInt(rng, 80, 20000),
+      customer_tier: isTrial ? "Prospect" : pick(rng, TIERS.slice(0, 3)),
+      is_trial: isTrial,
+      is_churn_risk: health < 55 && !isTrial,
+      products_owned: pick(rng, PRODUCTS)
+    };
+  }
+
+  function buildVisitor(visIndex) {
+    const rng = mulberry32(5000 + visIndex);
+    const accIndex = visIndex % ACCOUNT_NAMES.length;
+    const first = FIRST_NAMES[visIndex];
+    const last = LAST_NAMES[(visIndex * 7) % LAST_NAMES.length];
+    const roll = rng();
+    const role = roll < 0.25 ? "admin" : roll < 0.85 ? "user" : "read-only";
+    const loc = pick(rng, LOCALES);
+    const loginCount = randInt(rng, 1, 400);
+    const onboarded = loginCount > 5 ? rng() > 0.1 : false;
+    return {
+      accIndex,
+      first,
+      last,
+      data: {
+        email: `${first}.${last}@${slug(ACCOUNT_NAMES[accIndex])}.com`.toLowerCase(),
+        full_name: `${first} ${last}`,
+        role: role,
+        job_title: pick(rng, JOB_TITLES),
+        department: pick(rng, DEPARTMENTS),
+        persona: loginCount < 10 ? "New User" : pick(rng, PERSONAS),
+        seniority: pick(rng, SENIORITY),
+        language: "en-US",
+        region: loc.region,
+        country: loc.country,
+        time_zone: loc.time_zone,
+        is_admin: role === "admin",
+        is_beta_tester: rng() < 0.2,
+        onboarding_completed: onboarded,
+        training_completed: onboarded && rng() > 0.4,
+        nps_score: loginCount < 5 ? 0 : randInt(rng, 3, 10),
+        login_count: loginCount,
+        created_date: iso(daysFromNow(-randInt(rng, 10, 1000))),
+        last_login_date: iso(daysFromNow(-randInt(rng, 0, 30))),
+        preferred_channel: pick(rng, CHANNELS),
+        license_type: role === "read-only" ? "Viewer" : pick(rng, LICENSES)
+      }
+    };
+  }
+
+  // ===== Pick an identity: new random one each browser session =====
+  // sessionStorage keeps the same identity on page reloads within a tab,
+  // but a new tab/window (new session) gets a fresh random one.
+  // Add ?reset=true to force a new random identity on reload.
+  let visIndex = null;
+  try {
+    const stored = sessionStorage.getItem("pendoDemoVisitorIndex");
+    if (stored !== null && !forceReset) visIndex = parseInt(stored, 10);
+  } catch (e) {}
+  if (visIndex === null || isNaN(visIndex) || visIndex < 0 || visIndex >= FIRST_NAMES.length) {
+    visIndex = Math.floor(Math.random() * FIRST_NAMES.length);
+    try { sessionStorage.setItem("pendoDemoVisitorIndex", String(visIndex)); } catch (e) {}
+  }
+
+  const v = buildVisitor(visIndex);
+  let accIndex = v.accIndex;
+
+  // URL override for account: use that account's metadata if it is one of the 40
+  if (urlAccount) {
+    const found = ACCOUNT_NAMES.indexOf(urlAccount);
+    if (found !== -1) accIndex = found;
+  }
+
+  const accountMeta = buildAccount(accIndex);
+  const account_id = urlAccount || accountMeta.id;
+  const visitorName = urlVisitor || `${v.first}.${v.last}`;
+  // Only lowercase generated IDs. If you override via URL, keep the exact casing you typed
+  // so it matches an existing visitor ID like "John Wick@Disney.com"
+  const rawVisitorId = `${visitorName}@${slug(account_id)}.com`;
+  const visitorId = (urlVisitor || urlAccount) ? rawVisitorId : rawVisitorId.toLowerCase();
+  const role = urlRole || v.data.role;
+
+  const visitorMeta = Object.assign({}, v.data, {
+    id: visitorId,
+    role: role,
+    is_admin: role === "admin",
+    languagetest: language
+  });
+  const accountPayload = Object.assign({}, accountMeta, { id: account_id });
+
+  // Global, handy for debugging
   window.userInfo = {
     account: account_id,
     visitor: visitorName,
-    visitorId,
-    role,
-    language
+    visitorId: visitorId,
+    role: role,
+    language: language,
+    visitorIndex: visIndex
   };
 
   // ===== Initialize Pendo unless disabled =====
@@ -91,257 +260,12 @@
     })(window, document, "script", "pendo");
 
     pendo.initialize({
-      visitor: {
-        id: visitorId,     // stable
-        role: role,
-        languagetest: language // new: stable + easy to override
-
-      },
-      account: {
-        id: account_id     // stable
-      }
-//      excludeAllText: true
+      visitor: visitorMeta,
+      account: accountPayload
+      // excludeAllText: true
     });
   }
 </script>
-
-  <!-- ===== Visitor & Account Setup Logic ===== -->
-  <!--script>
-    const urlParams = new URLSearchParams(window.location.search);
-    const disablePendo = urlParams.get("disablePendo") === "true";
-    const urlVisitor = urlParams.get("visitor");
-    const urlAccount = urlParams.get("account");
-    const urlRole = urlParams.get("role");
-
-    // Demo lists of users, accounts, and roles
-    const visitors = ["Michael", "Christopher", "Jessica", "Matthew", "Ashley", "Jennifer", "Joshua", "Amanda", "Daniel", "David", "James", "Robert", "John", "Joseph", "Andrew", "Ryan", "Sarah", "Stephanie", "Rachel", "Erika", "Thomas", "Sonya", "Bill", "Tyrone", "Denise", "Brian", "Adam", "Megan", "Eric", "Elizabeth", "Anthony", "Nicole", "Kevin", "Melissa", "Kevin", "Laura", "Kyle", "Kayla", "Amber", "Richard", "Kim", "Jeff", "Amy", "Michelle", "Benjamin", "Mark", "Emily", "Aaron", "Charles", "Rebecca", "Jamie", "Erin", "Zachary", "Sean", "Mary", "Kelly", "Paul", "Dustin", "Travis", "Gregory", "Andrea", "Angela", "Bryan", "Shane", "Todd", "George", "Phillip", "Stacy", "Joanna", "Jasmine", "Brooke", "Felicity", "Tony", "Nancy", "Kate", "Jillian", "Jerry", "Luke", "Maria", "Cody", "Allison", "Peter", "Jordan", "Natalie", "Holly", "Jared", "Anna", "Caroline", "Amalia", "Donald", "Micah", "Marvin", "Levi", "Brad", "Taryn", "Toni", "Jessie", "Ronnie", "Ruth", "Adriana", "Darryl", "Mayra", "Ralph", "Elena", "Anita", "Jane", "Simon", "Eli", "Quentin", "Collin", "Dallas", "Lamar", "Lebron", "Francisco", "DwayneTheRock", "Rudy", "Rosemary", "Marlin", "Dory", "Glen", "Dipper"];
-    const roles = ["user", "admin", "read-only"];
-    const accounts = ["Soylent Corp", "Wonka Industries", "Dharma Initiative", "Waynes World", "Parker Industries", "Oceanic", "Rearden Steal", "InGen", "Oscorp", "Purrada", "Rent A Swag", "Space Y", "Pixel Arts", "Vinepoly", "Cloudworks", "Chief Aviation", "Sphere Co", "Altair Corp", "Vega Corp", "Deneb Corp", "Shade Arts", "Lion Security", "Jupiter Brews", "Jetlife", "Herolutions", "Sphinx Solutions", "WhiteBox Inc", "Rosefly", "Dinoco", "Silver Shamrock", "Bushwood", "HAL Labs", "Mugatu Industries", "Pizza Planet", "Rex Kwan Do", "Macmillan", "Empire Industries"];
-    const oldAccounts = ["Stark Industries", "Wayne Enterprises", "Hooli", "Dunder Mifflin US", "Pied Piper", "Dunder Mifflin EU", "Associated Strategies", "Sterling Cooper", "Ewing Oil", "Prestige Worldwide", "TelAmeriCorp", "TakeOff", "Burnham and Root", "Outer Inc", "One World", "Cadence", "WorryFree Inc", "BlueLine", "Raptor Inc", "Arrowhead", "Moonlight Inc", "BlueRibbon", "LightSpeed", "Imaginary Inc", "Pluto Corp", "Hyperion", "BlackBox Inc", "Eco Focus", "Innovation Arch", "Strat Security", "Inspire Fitness Co", "Candor Corp", "Cogent Data", "Epic Adventure Inc", "Sanguine Skincare", "Vortex Solar", "Admire Arts"];
-
-    // Initialize user data variables
-    let visitor, role, accString, account_id;
-    const randomRoll = getRandomArbitrary(0, 3);
-
-    // ----- Helper Functions -----
-    function getRandomArbitrary(min, max) {
-      return Math.random() * (max - min) + min;
-    }
-
-    function calcPrevDate(daysAgo) {
-      const now = new Date();
-      const past = new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo);
-      const m = past.getMonth() + 1;
-      const d = past.getDate();
-      return `${m < 10 ? "0" : ""}${m}${d < 10 ? "0" : ""}${d}${past.getFullYear() - 2000}`;
-    }
-
-    // Generate visitor IDs based on current weekday (adds variation)
-    function getDateBasedVisitorId(date) {
-      const e = getRandomArbitrary(0, 3);
-      const a = getRandomArbitrary(0, 2);
-      let i = "";
-
-      // Switch by weekday (0 = Sunday, 6 = Saturday)
-      switch ((date || new Date).getDay()) {
-        case 1:
-          i = visitors[Math.floor(Math.random() * visitors.length)];
-          visitor = `${i}${calcPrevDate(0)}@`;
-          break;
-        case 2:
-          e < 2
-            ? (i = visitors[Math.floor(Math.random() * getRandomArbitrary(31, 38))], visitor = `${i}${calcPrevDate(8)}@`)
-            : (i = visitors[Math.floor(getRandomArbitrary(94, 100))], visitor = `${i}${calcPrevDate(29)}@`);
-          break;
-        case 3:
-          a < 1
-            ? (i = visitors[Math.floor(Math.random() * getRandomArbitrary(27, 35))], visitor = `${i}${calcPrevDate(16)}@`)
-            : (i = visitors[Math.floor(getRandomArbitrary(77, 100))], visitor = `${i}${calcPrevDate(58)}@`);
-          break;
-        case 4:
-          a < 1
-            ? (i = visitors[Math.floor(Math.random() * getRandomArbitrary(23, 28))], visitor = `${i}${calcPrevDate(24)}@`)
-            : (i = visitors[Math.floor(getRandomArbitrary(70, 100))], visitor = `${i}${calcPrevDate(87)}@`);
-          break;
-        case 5:
-          a < 1
-            ? (i = visitors[Math.floor(Math.random() * getRandomArbitrary(20, 25))], visitor = `${i}${calcPrevDate(32)}@`)
-            : (i = visitors[Math.floor(getRandomArbitrary(73, 100))], visitor = `${i}${calcPrevDate(116)}@`);
-          break;
-        case 6:
-          a < 1
-            ? (i = visitors[Math.floor(Math.random() * getRandomArbitrary(12, 18))], visitor = `${i}${calcPrevDate(40)}@`)
-            : (i = visitors[Math.floor(getRandomArbitrary(77, 100))], visitor = `${i}${calcPrevDate(145)}@`);
-          break;
-        case 0:
-          a < 1
-            ? (i = visitors[Math.floor(Math.random() * getRandomArbitrary(8, 12))], visitor = `${i}${calcPrevDate(48)}@`)
-            : (i = visitors[Math.floor(getRandomArbitrary(80, 100))], visitor = `${i}${calcPrevDate(174)}@`);
-          break;
-        default:
-          i = "Unknown";
-      }
-
-      // Assign roles/accounts based on index
-      role = roles[visitors.indexOf(i) % roles.length];
-      account_id = accounts[visitors.indexOf(i) % accounts.length];
-      accString = account_id.replace(/\s/g, "");
-      visitor = `${visitor}${accString}.com`;
-
-      return visitor;
-    }
-
-    // Alternate ID generator (used for older accounts)
-    function getVisitorId(acc) {
-      const e = Math.random() * 100;
-      if (e < 25) {
-        visitor = `visitor1@${acc}.com`; role = "admin";
-      } else if (e <= 50) {
-        visitor = `visitor6@${acc}.com`; role = "admin";
-      } else if (e <= 65) {
-        visitor = `visitor4@${acc}.com`; role = "user";
-      } else if (e <= 80) {
-        visitor = `visitor7@${acc}.com`; role = "user";
-      } else if (e <= 90) {
-        visitor = `visitor5@${acc}.com`; role = "user";
-      } else if (e <= 95) {
-        visitor = `visitor3@${acc}.com`; role = "read-only";
-      } else {
-        visitor = `visitor2@${acc}.com`; role = "read-only";
-      }
-      return visitor;
-    }
-
-    // ----- Visitor initialization -----
-    if (randomRoll > 2) {
-      // 1/3 chance to pick "old" accounts
-      account_id = oldAccounts[Math.floor(Math.random() * accounts.length)];
-      accString = account_id.replace(/\s/g, "");
-      getVisitorId(accString);
-    } else {
-      getDateBasedVisitorId();
-    }
-
-    // Override with URL params (if provided)
-    account_id = urlAccount || account_id;
-    visitor = `${urlVisitor || visitor.slice(0, visitor.indexOf("@"))}@${account_id.replace(/\s/g, "")}.com`;
-    role = urlRole || role;
-
-    // Store user info globally
-    window.userInfo = {
-      account: account_id,
-      visitor: visitor.slice(0, visitor.indexOf("@")),
-      visitorId: visitor,
-      role: role
-    };
-
-    // ===== Initialize Pendo unless disabled =====
-    if (!disablePendo) {
-      (function (r, e, a, i, o) {
-        var t, n, s, c, l;
-        (o = r[i] = r[i] || {})._q = [];
-        const methods = ["initialize", "identify", "updateOptions", "pageLoad"];
-        for (n = 0; n < methods.length; n++) {
-          ((method) => {
-            o[method] = o[method] || function () {
-              o._q[method === methods[0] ? "unshift" : "push"]([method].concat([].slice.call(arguments, 0)));
-            };
-          })(methods[n]);
-        }
-
-        // Load Pendo script dynamically
-        (c = e.createElement(a)).async = true;
-        c.src = "https://cdn.pendo.io/agent/static/1e4c08b9-e3d6-453a-b8cf-f567dd979553/pendo.js";
-        (l = e.getElementsByTagName(a)[0]).parentNode.insertBefore(c, l);
-      })(window, document, "script", "pendo");
-
-      // Initialize with user info
-      pendo.initialize({
-        visitor: {
-          id: visitor || "VISITOR-UNIQUE-ID",
-          role: role || "user"
-        },
-        account: {
-          id: account_id || "ACCOUNT-UNIQUE-ID"
-        }
-      });
-    }
-  </script->
-  
-  
-<===== Conditional Guide Trigger (show when #REPLACEWITHCLASS exists, hide when it doesn't) =====
-<script>
-  (function waitForPendo() {
-    if (!(window.pendo && pendo.dom && typeof pendo.showGuideById === "function")) {
-      setTimeout(waitForPendo, 300);
-      return;
-    }
-
-    var GUIDE_ID = "cMjPHx1cQRD58pwE8_s3qkoJ_FU";
-    var guideShown = false;
-    var CHECK_MS = 500;
-
-    function hasMREPLACEWITHCLASS() {
-      return !!document.getElementById("REPLACEWITHCLASS");
-    }
-
-    function showIfPresent() {
-      if (!guideShown && hasREPLACEWITHCLASS()) {
-        guideShown = true;
-        pendo.showGuideById(GUIDE_ID);
-      }
-    }
-
-    function dismissIfMissing() {
-      // If the guide is up but the element is gone (or we navigated), dismiss it
-      if (guideShown && !hasREPLACEWITHCLASS()) {
-        guideShown = false;
-        // This programmatically closes the currently displayed guide
-        if (typeof pendo.onGuideDismissed === "function") {
-          pendo.onGuideDismissed();
-        } else {
-          // fallback: hide the container if older agent version is in use
-          var c = document.getElementById("pendo-guide-container");
-          if (c) c.style.display = "none";
-        }
-      }
-    }
-
-    // Poll in case the element loads late/async
-    var poll = setInterval(function () {
-      showIfPresent();
-      dismissIfMissing();
-    }, CHECK_MS);
-
-    // React immediately to DOM changes (element added/removed)
-    var mo = new MutationObserver(function () {
-      showIfPresent();
-      dismissIfMissing();
-    });
-    mo.observe(document.documentElement, { childList: true, subtree: true });
-
-    // Handle SPA navigations (pushState/replaceState, back/forward, hash changes)
-    function hookHistory(fnName) {
-      var orig = history[fnName];
-      history[fnName] = function () {
-        var ret = orig.apply(this, arguments);
-        // After route change, re-evaluate presence
-        setTimeout(function () { dismissIfMissing(); showIfPresent(); }, 0);
-        return ret;
-      };
-    }n
-    hookHistory("pushState");
-    hookHistory("replaceState");
-    window.addEventListener("popstate", function () { dismissIfMissing(); showIfPresent(); });
-    window.addEventListener("hashchange", function () { dismissIfMissing(); showIfPresent(); });
-
-    // Safety: stop polling when page unloads
-    window.addEventListener("beforeunload", function () {
-      clearInterval(poll);
-      mo.disconnect();
-    });
-  })();
-</script> -->
 
   <title>pizzaCRM</title>
 
