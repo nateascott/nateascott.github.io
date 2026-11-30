@@ -33,8 +33,7 @@
         });
     }
   </script>
-
-  <script>
+<script>
   const urlParams = new URLSearchParams(window.location.search);
   const disablePendo = urlParams.get("disablePendo") === "true";
 
@@ -214,7 +213,10 @@
   const accountMeta = buildAccount(accIndex);
   const account_id = urlAccount || accountMeta.id;
   const visitorName = urlVisitor || `${v.first}.${v.last}`;
-  const visitorId = `${visitorName}@${slug(account_id)}.com`.toLowerCase();
+  // Only lowercase generated IDs. If you override via URL, keep the exact casing you typed
+  // so it matches an existing visitor ID like "John Wick@Disney.com"
+  const rawVisitorId = `${visitorName}@${slug(account_id)}.com`;
+  const visitorId = (urlVisitor || urlAccount) ? rawVisitorId : rawVisitorId.toLowerCase();
   const role = urlRole || v.data.role;
 
   const visitorMeta = Object.assign({}, v.data, {
