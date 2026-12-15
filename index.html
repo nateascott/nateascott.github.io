@@ -33,22 +33,27 @@
         });
     }
   </script>
-  </script>
 
 <script>
   const urlParams = new URLSearchParams(window.location.search);
   const disablePendo = urlParams.get("disablePendo") === "true";
 
   // Optional URL overrides:
-  // ?visitor=alice&account=Acme%20Inc&role=admin&lang=fr&reset=true
+  // ?visitor=alice&account=Acme%20Inc&role=admin&lang=fr&language=es-ES&reset=true
   const urlVisitor = urlParams.get("visitor");
   const urlAccount = urlParams.get("account");
   const urlRole = urlParams.get("role");
   const urlLang = urlParams.get("lang");
+  const urlLanguage = urlParams.get("language"); // forces the Pendo language field: en_US or es-ES
   const forceReset = urlParams.get("reset") === "true";
 
   const DEFAULT_LANGUAGE = "1,2,3,4,5"; // change for localisation testing
   const language = urlLang || DEFAULT_LANGUAGE;
+
+  // ===== Pendo localisation =====
+  // These must match the "Metadata Value" column in Pendo > Settings > Localization exactly
+  // (note en_US uses an underscore, es-ES uses a hyphen)
+  const SUPPORTED_LANGUAGES = ["en_US", "es-ES"];
 
   // ===== 40 accounts =====
   const ACCOUNT_NAMES = [
@@ -87,7 +92,6 @@
   const PERSONAS = ["New User", "Regular User", "Power User", "Champion", "Casual Viewer"];
   const CHANNELS = ["In-app", "Email", "Slack"];
   const LICENSES = ["Full", "Standard", "Viewer", "Trial"];
-  // Language is deliberately not varied here: every visitor is sent as en-US (see buildVisitor)
   const LOCALES = [
     { region: "EMEA", country: "United Kingdom", time_zone: "Europe/London" },
     { region: "NA", country: "United States", time_zone: "America/New_York" },
@@ -160,6 +164,10 @@
     const loc = pick(rng, LOCALES);
     const loginCount = randInt(rng, 1, 400);
     const onboarded = loginCount > 5 ? rng() > 0.1 : false;
+    // Language alternates by visitor: even index = en_US, odd index = es-ES (50/50 split).
+    // Uses the index rather than rng() so every other field stays exactly as before
+    // and each visitor always gets the same language.
+    const visitorLanguage = SUPPORTED_LANGUAGES[visIndex % SUPPORTED_LANGUAGES.length];
     return {
       accIndex,
       first,
@@ -172,7 +180,7 @@
         department: pick(rng, DEPARTMENTS),
         persona: loginCount < 10 ? "New User" : pick(rng, PERSONAS),
         seniority: pick(rng, SENIORITY),
-        language: "en-US",
+        language: visitorLanguage,
         region: loc.region,
         country: loc.country,
         time_zone: loc.time_zone,
@@ -222,10 +230,14 @@
   const visitorId = (urlVisitor || urlAccount) ? rawVisitorId : rawVisitorId.toLowerCase();
   const role = urlRole || v.data.role;
 
+  // URL override for language, only accepted if it is one of the supported values
+  const visitorLanguage = SUPPORTED_LANGUAGES.indexOf(urlLanguage) !== -1 ? urlLanguage : v.data.language;
+
   const visitorMeta = Object.assign({}, v.data, {
     id: visitorId,
     role: role,
     is_admin: role === "admin",
+    language: visitorLanguage,
     languagetest: language
   });
   const accountPayload = Object.assign({}, accountMeta, { id: account_id });
@@ -236,6 +248,7 @@
     visitor: visitorName,
     visitorId: visitorId,
     role: role,
+    pendoLanguage: visitorLanguage,
     language: language,
     visitorIndex: visIndex
   };
