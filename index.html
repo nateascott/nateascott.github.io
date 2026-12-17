@@ -170,7 +170,8 @@
         department: pick(rng, DEPARTMENTS),
         persona: loginCount < 10 ? "New User" : pick(rng, PERSONAS),
         seniority: pick(rng, SENIORITY),
-        language: visIndex % 2 === 0 ? "en_US" : "es-ES", // half the users get Spanish
+        // Not called "language": the Pendo agent always overwrites that field with the browser language
+        preferred_language: visIndex % 2 === 0 ? "en_US" : "es-ES", // half the users get Spanish
         region: loc.region,
         country: loc.country,
         time_zone: loc.time_zone,
